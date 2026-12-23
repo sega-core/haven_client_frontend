@@ -309,3 +309,9 @@ textarea {
 .custom-tab:active {
   background-color: transparent !important;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .breath-orb {
+    transform: none !important;
+  }
+}

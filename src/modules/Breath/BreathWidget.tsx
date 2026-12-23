@@ -1,366 +1,185 @@
-import { Button } from "@heroui/button";
-import { useState, useEffect, useCallback, useRef } from "react";
-import { Typography } from "../../components/Typography";
-import { Icon } from "../../components/Icon";
-import { Chip } from "../../components/Chip";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { BreathPractice } from "./breathPractices";
 
-const durations = [
-  { label: "1 мин", value: 60 },
-  { label: "3 мин", value: 180 },
-  { label: "5 мин", value: 300 },
-  { label: "10 мин", value: 600 },
-];
+type Status = "idle" | "running" | "paused" | "completed";
 
-const phases = [
-  {
-    name: "inhale",
-    duration: 4,
-    label: "Вдыхайте пока не завершится круг",
-    fillFrom: 0,
-    fillTo: 100,
-  },
-  {
-    name: "hold1",
-    duration: 4,
-    label: "Задержите дыхание",
-    fillFrom: 100,
-    fillTo: 100,
-  },
-  {
-    name: "exhale",
-    duration: 4,
-    label: "Выдыхайте пока не завершится круг",
-    fillFrom: 100,
-    fillTo: 0,
-  },
-  {
-    name: "hold2",
-    duration: 4,
-    label: "Задержите дыхание",
-    fillFrom: 0,
-    fillTo: 0,
-  },
-] as const;
+const phaseAt = (practice: BreathPractice, elapsed: number) => {
+  const cycle = practice.phases.reduce((sum, phase) => sum + phase.seconds, 0);
+  const position = (elapsed / 1000) % cycle;
+  let offset = 0;
+  for (let index = 0; index < practice.phases.length; index += 1) {
+    const phase = practice.phases[index];
+    if (position < offset + phase.seconds) {
+      return {
+        phase,
+        progress: (position - offset) / phase.seconds,
+        key: Math.floor(elapsed / 1000 / cycle) + ":" + index,
+      };
+    }
+    offset += phase.seconds;
+  }
+  return { phase: practice.phases[0], progress: 0, key: "0:0" };
+};
 
-type PhaseName = (typeof phases)[number]["name"];
+const formatTime = (seconds: number) =>
+  Math.floor(seconds / 60).toString().padStart(2, "0") + ":" + (seconds % 60).toString().padStart(2, "0");
 
-export const BreathWidget = () => {
-  const [practiceDuration, setPracticeDuration] = useState(300);
-  const [totalSeconds, setTotalSeconds] = useState(300);
-  const [phase, setPhase] = useState<PhaseName>("inhale");
-  const [isActive, setIsActive] = useState(false);
-  const [progress, setProgress] = useState(0);
+export const BreathWidget = ({ practice }: { practice: BreathPractice }) => {
+  const [duration, setDuration] = useState(practice.durations[0]);
+  const [status, setStatus] = useState<Status>("idle");
+  const [elapsed, setElapsed] = useState(0);
+  const [sound, setSound] = useState(false);
+  const base = useRef(0);
+  const startedAt = useRef(0);
+  const audio = useRef<AudioContext | null>(null);
+  const lastCue = useRef("");
+  const cycleSeconds = practice.phases.reduce((sum, phase) => sum + phase.seconds, 0);
+  const targetMs = Math.ceil(duration / cycleSeconds) * cycleSeconds * 1000;
+  const phaseInfo = phaseAt(practice, elapsed);
+  const remaining = Math.ceil(Math.max(0, targetMs - elapsed) / 1000);
+  const scale = phaseInfo.phase.motion === "expand" ? 0.72 + phaseInfo.progress * 0.28
+    : phaseInfo.phase.motion === "contract" ? 1 - phaseInfo.progress * 0.28
+      : phaseInfo.phase.motion === "full" ? 1 : 0.72;
 
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const isAudioEnabledRef = useRef(false);
-  const animationFrameRef = useRef<number | null>(null);
-  const phaseStartTimeRef = useRef<number>(0);
+  const playCue = useCallback(() => {
+    const ctx = audio.current;
+    if (!ctx || ctx.state !== "running") return;
+    const oscillator = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const now = ctx.currentTime;
+    oscillator.type = "sine";
+    oscillator.frequency.value = 440;
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(0.025, now + 0.06);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+    oscillator.connect(gain);
+    gain.connect(ctx.destination);
+    oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
+    oscillator.start(now);
+    oscillator.stop(now + 0.46);
+  }, []);
 
-  const currentPhase = phases.find((p) => p.name === phase)!;
+  const pause = useCallback(() => {
+    const value = Math.min(targetMs, base.current + performance.now() - startedAt.current);
+    base.current = value;
+    setElapsed(value);
+    setStatus(value >= targetMs ? "completed" : "paused");
+  }, [targetMs]);
 
-  const circumference = 2 * Math.PI * 45;
+  useEffect(() => {
+    if (status !== "running") return;
+    const interval = window.setInterval(() => {
+      const value = Math.min(targetMs, base.current + performance.now() - startedAt.current);
+      setElapsed(value);
+      if (value >= targetMs) {
+        base.current = targetMs;
+        setStatus("completed");
+      }
+    }, 50);
+    const onVisibility = () => { if (document.hidden) pause(); };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [status, targetMs, pause]);
 
-  const formatTime = (seconds: number) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
+  useEffect(() => {
+    if (status !== "running" || !sound || lastCue.current === phaseInfo.key) return;
+    lastCue.current = phaseInfo.key;
+    playCue();
+  }, [status, sound, phaseInfo.key, playCue]);
 
-    return `${mins.toString().padStart(2, "0")}:${secs
-      .toString()
-      .padStart(2, "0")}`;
+  useEffect(() => () => {
+    if (audio.current) {
+      void audio.current.close().catch(() => undefined);
+      audio.current = null;
+    }
+  }, []);
+
+  const start = () => {
+    if (sound) {
+      try {
+        const AudioClass = window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AudioClass && !audio.current) audio.current = new AudioClass();
+        if (audio.current?.state === "suspended") void audio.current.resume().catch(() => undefined);
+      } catch {
+        setSound(false);
+      }
+    }
+    if (status !== "paused") {
+      base.current = 0;
+      setElapsed(0);
+    }
+    lastCue.current = "";
+    startedAt.current = performance.now();
+    setStatus("running");
   };
 
-  const initAudio = useCallback(() => {
-    if (audioCtxRef.current) return;
-
-    audioCtxRef.current = new (
-      window.AudioContext ||
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (window as any).webkitAudioContext
-    )();
-  }, []);
-
-  const playTick = useCallback(() => {
-    if (!audioCtxRef.current || !isAudioEnabledRef.current) return;
-
-    const ctx = audioCtxRef.current;
-    if (ctx.state !== "running") return;
-
-    const now = ctx.currentTime;
-
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    const filter = ctx.createBiquadFilter();
-
-    osc.connect(filter);
-    filter.connect(gain);
-    gain.connect(ctx.destination);
-
-    filter.type = "lowpass";
-    filter.frequency.value = 600;
-    filter.Q.value = 0.8;
-
-    osc.type = "sine";
-    osc.frequency.value = 523.25;
-
-    gain.gain.setValueAtTime(0, now);
-    gain.gain.linearRampToValueAtTime(0.008, now + 0.05);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.6);
-
-    osc.start();
-    osc.stop(now + 0.6);
-  }, []);
-
-  const playPhaseChange = useCallback(() => {
-    if (!audioCtxRef.current || !isAudioEnabledRef.current) return;
-
-    const ctx = audioCtxRef.current;
-    if (ctx.state !== "running") return;
-
-    const now = ctx.currentTime;
-
-    const notes = [196.0, 261.63, 329.63, 261.63];
-
-    notes.forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      const filter = ctx.createBiquadFilter();
-
-      osc.connect(filter);
-      filter.connect(gain);
-      gain.connect(ctx.destination);
-
-      filter.type = "lowpass";
-      filter.frequency.value = 800;
-
-      osc.type = "sine";
-      osc.frequency.value = freq;
-
-      const startTime = now + i * 0.12;
-
-      gain.gain.setValueAtTime(0, startTime);
-      gain.gain.linearRampToValueAtTime(0.012, startTime + 0.08);
-      gain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.8);
-
-      osc.start(startTime);
-      osc.stop(startTime + 0.8);
-    });
-  }, []);
-
-  const playCompletionSound = useCallback(() => {
-    if (!audioCtxRef.current || !isAudioEnabledRef.current) return;
-
-    const ctx = audioCtxRef.current;
-    if (ctx.state !== "running") return;
-
-    const now = ctx.currentTime;
-
-    const freqs = [110, 164.81, 220, 329.63];
-
-    freqs.forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-
-      osc.type = "sine";
-      osc.frequency.value = freq;
-
-      const start = now + i * 0.25;
-
-      gain.gain.setValueAtTime(0, start);
-      gain.gain.linearRampToValueAtTime(0.015, start + 0.15);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + 3);
-
-      osc.start(start);
-      osc.stop(start + 3);
-    });
-  }, []);
-
-  const enableAudio = useCallback(() => {
-    initAudio();
-
-    if (audioCtxRef.current && audioCtxRef.current.state === "suspended") {
-      audioCtxRef.current.resume();
-    }
-
-    isAudioEnabledRef.current = true;
-  }, [initAudio]);
-
-  useEffect(() => {
-    if (!isActive) return;
-
-    phaseStartTimeRef.current = performance.now();
-
-    const animate = (now: number) => {
-      const elapsed = (now - phaseStartTimeRef.current) / 1000;
-
-      const phaseProgress = Math.min(elapsed / currentPhase.duration, 1);
-
-      const value =
-        currentPhase.fillFrom +
-        phaseProgress * (currentPhase.fillTo - currentPhase.fillFrom);
-
-      setProgress(value);
-
-      if (elapsed >= currentPhase.duration) {
-        playPhaseChange();
-
-        const currentIndex = phases.findIndex((p) => p.name === phase);
-
-        const nextPhase = phases[(currentIndex + 1) % phases.length];
-
-        setPhase(nextPhase.name);
-
-        phaseStartTimeRef.current = now - (elapsed - currentPhase.duration);
-      }
-
-      animationFrameRef.current = requestAnimationFrame(animate);
-    };
-
-    animationFrameRef.current = requestAnimationFrame(animate);
-
-    return () => {
-      if (animationFrameRef.current) {
-        cancelAnimationFrame(animationFrameRef.current);
-      }
-    };
-  }, [isActive, phase, currentPhase, playPhaseChange]);
-
-  useEffect(() => {
-    if (!isActive) return;
-
-    const interval = setInterval(() => {
-      playTick();
-    }, 1000);
-
-    return () => clearInterval(interval);
-  }, [isActive, playTick]);
-
-  useEffect(() => {
-    if (!isActive) return;
-
-    const interval = setInterval(() => {
-      setTotalSeconds((prev) => {
-        if (prev <= 1) {
-          setIsActive(false);
-          setProgress(0);
-          playCompletionSound();
-
-          return practiceDuration;
-        }
-
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => clearInterval(interval);
-  }, [isActive, playCompletionSound, practiceDuration]);
-
-  const start = useCallback(() => {
-    enableAudio();
-
-    phaseStartTimeRef.current = performance.now();
-
-    setPhase("inhale");
-    setProgress(0);
-
-    setTotalSeconds(practiceDuration);
-
-    setIsActive(true);
-  }, [enableAudio, practiceDuration]);
-
-  const reset = useCallback(() => {
-    setIsActive(false);
-    setPhase("inhale");
-    setProgress(0);
-    setTotalSeconds(practiceDuration);
-    phaseStartTimeRef.current = 0;
-
-    if (animationFrameRef.current) {
-      cancelAnimationFrame(animationFrameRef.current);
-    }
-  }, [practiceDuration]);
+  const reset = () => {
+    base.current = 0;
+    lastCue.current = "";
+    setElapsed(0);
+    setStatus("idle");
+  };
 
   return (
-    <div className="grid gap-4 text-center">
-      <div className="relative mx-auto h-64 w-64">
-        <svg className="h-full w-full -rotate-90" viewBox="0 0 100 100">
-          <circle
-            cx="50"
-            cy="50"
-            r="45"
-            fill="none"
-            strokeWidth="4"
-            className="stroke-(--stroke-color-2-tertiary)"
-          />
-
-          <circle
-            cx="50"
-            cy="50"
-            r="45"
-            fill="none"
-            strokeWidth="4"
-            strokeLinecap="round"
-            strokeDasharray={circumference}
-            strokeDashoffset={circumference * (1 - progress / 100)}
-            className="stroke-(--plots-progress-2)"
-          />
+    <div className="grid gap-4 text-center text-brown-primary">
+      <div className="relative mx-auto grid h-60 w-60 max-w-full place-items-center">
+        <svg viewBox="0 0 220 220" className="absolute inset-0 h-full w-full -rotate-90" aria-hidden="true">
+          <circle cx="110" cy="110" r="101" fill="none" stroke="var(--stroke-beige-secondary)" strokeWidth="4" />
+          <circle cx="110" cy="110" r="101" fill="none" stroke={practice.colors[1]} strokeWidth="4"
+            strokeLinecap="round" strokeDasharray={2 * Math.PI * 101}
+            strokeDashoffset={2 * Math.PI * 101 * (1 - (status === "idle" ? 0 : phaseInfo.progress))} />
         </svg>
-
-        <div className="absolute inset-0 flex items-center justify-center">
-          <Icon
-            name="Lotus"
-            width={100}
-            height={100}
-            className={isActive ? "animate-pulse" : ""}
-          />
-        </div>
+        <div className="breath-orb h-40 w-40 rounded-full"
+          style={{ background: "radial-gradient(circle at 35% 30%, " + practice.colors[0] + ", " + practice.colors[2] + " 55%, " + practice.colors[1] + ")",
+            transform: "scale(" + (status === "idle" ? 0.72 : status === "completed" ? 0.72 : scale) + ")" }} />
+        <span className="absolute rounded-full bg-white-primary/80 px-3 py-1 text-sm font-semibold">
+          {status === "completed" ? "Готово" : status === "idle" ? "Начало" : status === "paused" ? "Пауза" : phaseInfo.phase.label}
+        </span>
       </div>
-
-      <Typography type="body-md" className="text-brown-primary">
-        {formatTime(totalSeconds)}
-      </Typography>
-
-      <Typography type="body-s" className="text-brown-primary">
-        {isActive
-          ? currentPhase.label
-          : "Круг вокруг лотоса будет вашим проводником: ориентируйтесь на него, чтобы синхронизировать вдохи и выдохи."}
-      </Typography>
-
-      {!isActive && (
-        <div className="flex justify-center gap-2 flex-wrap">
-          {durations.map((d) => (
-            <Chip
-              key={d.value}
-              onClick={() => {
-                setPracticeDuration(d.value);
-                setTotalSeconds(d.value);
-              }}
-              label={d.label}
-              variant={practiceDuration === d.value ? "flat" : "solid"}
-            />
+      <div>
+        <p className="text-2xl font-semibold tabular-nums" aria-label="Оставшееся время">{formatTime(remaining)}</p>
+        <p className="text-sm text-brown-secondary" aria-live="polite">
+          {status === "running" ? phaseInfo.phase.label : status === "completed" ? "Практика завершена" : status === "paused" ? "Продолжи, когда будет удобно" : "Следуй за кругом в удобном темпе"}
+        </p>
+      </div>
+      {status === "idle" && (
+        <div className="flex flex-wrap justify-center gap-2 text-xs text-brown-primary" aria-label="Фазы одного цикла">
+          {practice.phases.map((phase) => (
+            <span key={phase.label} className="rounded-full bg-beige-tertiary px-3 py-1">
+              {phase.label} · {phase.seconds} с
+            </span>
           ))}
         </div>
       )}
-
-      {!isActive ? (
-        <Button
-          onPress={start}
-          radius="full"
-          className="bg-beige-primary text-white"
-        >
-          Начать
-        </Button>
-      ) : (
-        <Button
-          onPress={reset}
-          radius="full"
-          className="bg-beige-primary text-white"
-        >
-          Остановить
-        </Button>
+      {(status === "idle" || status === "completed") && (
+        <div className="flex flex-wrap justify-center gap-2" role="group" aria-label="Длительность">
+          {practice.durations.map((seconds) => (
+            <button type="button" key={seconds} aria-pressed={duration === seconds}
+              onClick={() => { setDuration(seconds); reset(); }}
+              className={"rounded-full px-3 py-2 text-sm " + (duration === seconds ? "bg-beige-secondary font-semibold" : "bg-beige-tertiary")}>
+              {practice.id === "478" ? "4 цикла" : "≈ " + seconds / 60 + " мин"}
+            </button>
+          ))}
+        </div>
       )}
+      <label className="flex items-center justify-center gap-2 text-sm">
+        <input type="checkbox" checked={sound} disabled={status === "running"} onChange={(event) => setSound(event.target.checked)} />
+        Звуковые сигналы
+      </label>
+      <div className="flex gap-2">
+        {status !== "idle" && status !== "completed" && (
+          <button type="button" onClick={reset} className="flex-1 rounded-full bg-beige-tertiary px-4 py-3">Сбросить</button>
+        )}
+        <button type="button" onClick={status === "running" ? pause : start}
+          className="flex-1 rounded-full bg-beige-primary px-4 py-3 font-semibold text-white">
+          {status === "running" ? "Пауза" : status === "paused" ? "Продолжить" : status === "completed" ? "Повторить" : "Начать"}
+        </button>
+      </div>
+      <p className="text-xs text-brown-secondary">Дыши комфортно. Если закружилась голова или стало неприятно, остановись и вернись к обычному дыханию.</p>
     </div>
   );
 };
