@@ -1,6 +1,4 @@
-import { format, parseISO, subDays } from "date-fns";
 import { WeeklyProgress } from "../../modules/WeeklyProgress/WeeklyProgress";
-import { useGetProgressRange } from "../../hooks";
 import { ProgressLineZen } from "../../components/ProgressLineZen";
 import { GratitudeCard } from "../../modules/Gratitude";
 import { MoodCard } from "../../modules/Mood";
@@ -12,9 +10,6 @@ import { Card } from "../../components/Card";
 
 export const Main = () => {
   const { data, isLoading } = useGetProgress();
-  const endDate = format(new Date(), "yyyy-MM-dd");
-  const startDate = format(subDays(parseISO(endDate), 6), "yyyy-MM-dd");
-  const history = useGetProgressRange({ startDate, endDate });
 
   return (
     <div className="grid gap-4 w-full">
@@ -22,23 +17,26 @@ export const Main = () => {
       <div id={EOnboardingTargetId.PROGRESS_LINE}>
         <ProgressLineZen goal={data?.progressPoint} />
       </div>
-      <WeeklyProgress
-        startDate={startDate}
-        data={history.data}
-        isLoading={history.isLoading}
-        isError={history.isError}
-        onRetry={() => { void history.refetch(); }}
-      />
+      <WeeklyProgress />
       <TargetCards />
       <SkeletonMetric isLoading={isLoading}>
         <div id={EOnboardingTargetId.MOOD}>
           <MoodCard data={data?.mood} />
+          <p className="px-2 pt-1 text-xs text-brown-secondary">
+            Отметки появятся в <a className="underline" href="#reflection-statistics">графике настроения</a>.
+          </p>
         </div>
         <div id={EOnboardingTargetId.GRATITUDE}>
           <GratitudeCard data={data?.gratitude.listOfGratitude} />
+          <p className="px-2 pt-1 text-xs text-brown-secondary">
+            Возвращайся к хорошим моментам в архиве и статистике дневника.
+          </p>
         </div>
         <div id={EOnboardingTargetId.DAILY_QUESTION} className="mb-20">
           <DailyQuestionCard data={data?.dailyQuestion} />
+          <p className="px-2 pt-1 text-xs text-brown-secondary">
+            Ответы сохраняются в архиве, чтобы позже сравнить свои мысли.
+          </p>
         </div>
       </SkeletonMetric>
     </div>

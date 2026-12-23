@@ -20,7 +20,7 @@ export const getProgress = async () => {
 };
 
 export const getProgressRange = async (params: {
-  startdDate?: string;
+  startDate?: string;
   endDate?: string;
 }) => {
   return (
