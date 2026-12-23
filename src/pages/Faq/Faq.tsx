@@ -1,4 +1,6 @@
 import { AccordionGroup } from "../../components/Accordion";
+import { Link } from "react-router-dom";
+import { ROUTES } from "../../containers/Routes/Routes.constants";
 
 export const faqItems = [
   {
@@ -29,13 +31,22 @@ export const faqItems = [
   {
     title: "Как отслеживать свой прогресс?",
     description:
-      "В разделе «Календарь» сохраняется ваша история записей, вы можете вернуться к ним в любой момент.",
+      "В календаре можно выбрать месяц и тип записи. На главной в статистике дневника доступны график настроения и итоги за 7 или 30 дней.",
   },
 ];
 
 export const Faq = () => {
   return (
     <div className="grid gap-4 w-full">
+      <div className="rounded-2xl bg-white-primary p-4 grid gap-2">
+        <h1 className="text-lg font-semibold text-brown-primary">Помощь по Haven</h1>
+        <p className="text-sm text-brown-secondary">Быстрые ссылки на историю и практики.</p>
+        <div className="flex flex-wrap gap-3 text-sm text-brown-primary">
+          <Link className="underline" to={ROUTES.ARCHIVE}>Календарь</Link>
+          <Link className="underline" to={ROUTES.BREATH}>Дыхание</Link>
+          <Link className="underline" to={ROUTES.PRACTICE}>Практики</Link>
+        </div>
+      </div>
       <AccordionGroup items={faqItems} />
     </div>
   );

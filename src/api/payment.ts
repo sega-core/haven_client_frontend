@@ -16,6 +16,6 @@ export const postPayment = async (body: TReqPayment) => {
     .data;
 };
 
-export const getPayment = async (id: number) => {
+export const getPayment = async (id: number | string) => {
   return (await axiosClient.get<{status:string}>(`/status-payment/${id}`)).data;
 };

@@ -1,175 +1,85 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { openLink } from "@tma.js/sdk-react";
-import { Typography } from "../../components/Typography";
-import { Block } from "../../components/Block";
-import { useGetPayment } from "../../hooks";
-import { ROUTES } from "../../containers";
+import { useGetPayment } from "../../hooks/usePayment";
+import { ROUTES } from "../../containers/Routes/Routes.constants";
+
+type PaymentState = { url?: string; invId?: number | string };
+type Status = "checking" | "paid" | "pending" | "missing";
 
 export const Payment = () => {
-  const location = useLocation();
+  const { state } = useLocation();
+  const { url, invId } = (state as PaymentState | null) ?? {};
   const navigate = useNavigate();
-  const url = location.state?.url;
-  const invId = location.state?.invId;
-
-  const [status, setStatus] = useState<
-    "redirecting" | "checking" | "success" | "error"
-  >("redirecting");
-
   const { mutateAsync } = useGetPayment();
+  const launched = useRef(false);
+  const [status, setStatus] = useState<Status>(invId == null ? "missing" : "checking");
+  const [attempt, setAttempt] = useState(0);
+  const [linkError, setLinkError] = useState(false);
 
-  const checkPaymentStatus = async () => {
+  const openPayment = () => {
+    if (!url) return;
     try {
-      const data = await mutateAsync(invId);
-
-      if (data.status === "paid") {
-        setStatus("success");
-        setTimeout(() => {
-          navigate(ROUTES.PRACTICE);
-        }, 1500);
-        return true;
-      }
-
-      return false;
-    } catch (error) {
-      console.error("Check payment error:", error);
-      return false;
+      openLink(url);
+      setLinkError(false);
+    } catch {
+      setLinkError(true);
     }
   };
 
   useEffect(() => {
-    let attempts = 0;
-    const MAX_ATTEMPTS = 5;
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    //@ts-ignore
-    let interval: NodeJS.Timeout | null = null;
+    if (url && !launched.current) {
+      launched.current = true;
+      try { openLink(url); } catch { setLinkError(true); }
+    }
+  }, [url]);
 
-    if (!url) {
-      setStatus("error");
+  useEffect(() => {
+    if (invId == null) {
+      setStatus("missing");
       return;
     }
-
-    openLink(url);
-
-    const redirectTimer = setTimeout(() => {
-      setStatus("checking");
-
-      interval = setInterval(async () => {
-        attempts++;
-
-        const isPaid = await checkPaymentStatus();
-
-        if (isPaid || attempts >= MAX_ATTEMPTS) {
-          if (interval) clearInterval(interval);
+    let cancelled = false;
+    let timer: number | undefined;
+    let count = 0;
+    setStatus("checking");
+    const check = async () => {
+      try {
+        const result = await mutateAsync(invId);
+        if (cancelled) return;
+        if (result.status === "paid") {
+          setStatus("paid");
+          return;
         }
-      }, 5000);
-    }, 3000);
-
-    return () => {
-      clearTimeout(redirectTimer);
-      if (interval) clearInterval(interval);
+      } catch {
+        if (cancelled) return;
+      }
+      count += 1;
+      if (count >= 5) setStatus("pending");
+      else timer = window.setTimeout(() => { void check(); }, 5000);
     };
-  }, [url, invId]);
-
-  if (status === "error") {
-    return (
-      <Block
-        className="flex items-center justify-center h-screen"
-        disabledTransform
-      >
-        <div className="text-center px-4">
-          <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
-            <svg
-              className="w-8 h-8 text-red-600"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-              />
-            </svg>
-          </div>
-          <Typography type="body-md" className="text-brown-primary">
-            Ошибка
-          </Typography>
-          <Typography type="body-s" className="text-brown-secondary mt-2">
-            Ссылка на оплату не найдена
-          </Typography>
-          <button
-            onClick={() => navigate(-1)}
-            className="mt-6 px-6 py-2 bg-[#b6875a] text-white rounded-lg"
-          >
-            Вернуться
-          </button>
-        </div>
-      </Block>
-    );
-  }
-
-  if (status === "success") {
-    return (
-      <Block
-        className="flex items-center justify-center h-screen"
-        disabledTransform
-      >
-        <div className="text-center">
-          <div className="w-16 h-16 bg-cold-green-secondary rounded-full flex items-center justify-center mx-auto mb-4">
-            <svg
-              className="w-8 h-8 text-green-primary"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M5 13l4 4L19 7"
-              />
-            </svg>
-          </div>
-          <Typography type="body-md" className="text-green-primary">
-            Оплата подтверждена!
-          </Typography>
-          <Typography type="body-s" className="text-green-secondary mt-2">
-            Спасибо за покупку
-          </Typography>
-        </div>
-      </Block>
-    );
-  }
+    timer = window.setTimeout(() => { void check(); }, 3000);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [invId, attempt, mutateAsync]);
 
   return (
-    <Block
-      className="flex items-center justify-center h-screen"
-      disabledTransform
-    >
-      <div className="text-center px-4">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#b6875a] mx-auto mb-4"></div>
-
-        {status === "redirecting" && (
-          <>
-            <Typography type="body-md" className="text-brown-primary">
-              Перенаправление на страницу оплаты...
-            </Typography>
-          </>
-        )}
-
-        {status === "checking" && (
-          <>
-            <Typography type="body-md" className="text-brown-primary">
-              Проверяем ваш платеж...
-            </Typography>
-            <Typography type="body-s" className="text-brown-secondary mt-2">
-              Пожалуйста, подождите
-            </Typography>
-          </>
-        )}
-      </div>
-    </Block>
+    <section className="w-full rounded-3xl bg-white-primary p-6 grid gap-4 text-center text-brown-primary" aria-live="polite">
+      <h1 className="text-xl font-semibold">
+        {status === "paid" ? "Оплата подтверждена" : status === "checking" ? "Проверяем оплату" : status === "pending" ? "Оплата пока не подтверждена" : "Нет данных платежа"}
+      </h1>
+      <p className="text-sm text-brown-secondary">
+        {status === "paid" ? "Практика доступна в разделе «Мои»." :
+          status === "checking" ? "Это может занять несколько секунд." :
+            status === "pending" ? "Если ты уже оплатил(а), проверь статус ещё раз. Повторно платить не нужно." :
+              "Вернись в каталог и открой страницу покупки заново."}
+      </p>
+      {linkError && <p role="alert" className="text-sm">Не удалось открыть страницу оплаты.</p>}
+      {status !== "paid" && status !== "missing" && url && (
+        <button type="button" className="rounded-full bg-beige-tertiary px-4 py-2" onClick={openPayment}>Открыть страницу оплаты</button>
+      )}
+      {status === "pending" && <button type="button" className="rounded-full bg-beige-primary text-white px-4 py-2"
+        onClick={() => setAttempt((value) => value + 1)}>Проверить статус</button>}
+      <button type="button" className="text-sm underline" onClick={() => navigate(ROUTES.PRACTICE)}>Вернуться к практикам</button>
+    </section>
   );
 };

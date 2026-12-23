@@ -13,7 +13,7 @@ const tabs = [
   },
   {
     id: "Calendar" as const,
-    name: "Каледарь",
+    name: "Календарь",
     route: ROUTES.ARCHIVE,
     onboardingId: EOnboardingTargetId.CALENDAR,
   },

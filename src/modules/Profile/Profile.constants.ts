@@ -13,6 +13,13 @@ export type TProfileSection = {
 };
 
 export const menuSections: TProfileSection[] = [
+  {
+    title: "Личный дневник",
+    items: [
+      { id: "archive", label: "Календарь записей", icon: "📅", route: ROUTES.ARCHIVE },
+      { id: "targets", label: "Мои цели", icon: "🎯", route: ROUTES.TARGETS },
+    ],
+  },
   /* {
     title: "Аккаунт",
     items: [

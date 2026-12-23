@@ -35,7 +35,7 @@ export const useGetPayment = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (id: number) => getPayment(id),
+    mutationFn: (id: number | string) => getPayment(id),
     onSuccess: ({ status }) => {
       if (status === "paid") {
         queryClient.invalidateQueries({ queryKey: [GET_PRACTICE] });

@@ -1,34 +1,16 @@
 import { Avatar } from "../../../components/Avatar";
-import { Block } from "../../../components/Block";
-import { Typography } from "../../../components/Typography";
-import { Icon } from "../../../components/Icon";
 import AvatarComunity from "../../../assets/images/avatarComunity.png";
 
-export const Group = () => {
-  return (
-    <Block
-      onClick={() =>
-        window.open(
-          "https://t.me/+IxpdS49NqalkMGRi",
-          "_blank",
-          "noopener,noreferrer",
-        )
-      }
-    >
-      <div className="flex gap-2 items-center">
-        <Avatar image={AvatarComunity} disableLoading />
-        <div className="flex-1">
-          <Typography type="heading-xs" className="text-brown-primary">
-            Haven
-          </Typography>
-          <Typography type="body-xs" className="text-brown-primary">
-            Рады всем без исключений!
-          </Typography>
-        </div>
-        <div>
-          <Icon name="Plus" width={20} height={20} />
-        </div>
+export const Group = () => (
+  <a href="https://t.me/+IxpdS49NqalkMGRi" target="_blank" rel="noopener noreferrer"
+    className="rounded-3xl bg-white-primary p-4 grid gap-3 text-brown-primary">
+    <div className="flex items-center gap-3">
+      <Avatar image={AvatarComunity} disableLoading />
+      <div>
+        <h2 className="font-semibold text-lg">Группа Haven</h2>
+        <p className="text-sm text-brown-secondary">Сообщество в Telegram</p>
       </div>
-    </Block>
-  );
-};
+    </div>
+    <span className="rounded-full bg-beige-primary text-white px-4 py-2 text-center font-medium">Открыть Telegram ↗</span>
+  </a>
+);

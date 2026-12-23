@@ -31,7 +31,7 @@ const cards = [
   },
   {
     id: "Goal" as const,
-    name: "Дзен",
+    name: "Аудио",
     route: ROUTES.AUDIO_HELP,
     color: "bg-mustard-secondary",
     emoji: "🧘",

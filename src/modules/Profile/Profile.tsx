@@ -1,6 +1,6 @@
 import { Avatar } from "../../components/Avatar";
 import { Typography } from "../../components/Typography";
-import { useGetAuth, useLaunchParamsTelegram } from "../../hooks";
+import { useGetAuth, useGetCoin, useLaunchParamsTelegram } from "../../hooks";
 import { useNavigate } from "react-router-dom";
 import { version } from "../../../package.json";
 import { menuSections, TProfileSection } from "./Profile.constants";
@@ -25,6 +25,7 @@ export const Profile = () => {
   };
 
   const { data } = useGetAuth();
+  const { data: coin } = useGetCoin();
 
   const { openDrawer, closeDrawer } = useDrawerContext();
 
@@ -55,6 +56,12 @@ export const Profile = () => {
           </div>
         </div>
       </div>
+      {coin && <div className="rounded-2xl bg-white-primary p-4 mb-4 grid gap-1">
+        <p className="text-xs text-brown-secondary">Баланс Haven</p>
+        <p className="text-xl font-semibold text-brown-primary">{coin.balance} Zen</p>
+        <p className="text-sm text-brown-secondary">Zen можно использовать для покупки практик в каталоге.</p>
+        <button type="button" className="text-left text-sm underline text-brown-primary" onClick={() => navigate(ROUTES.PRACTICE)}>Открыть практики</button>
+      </div>}
       <div className="space-y-4">
         {menuSections.map((section, idx) => (
           <div

@@ -10,6 +10,11 @@ import { Card } from "../../components/Card";
 
 export const Main = () => {
   const { data, isLoading } = useGetProgress();
+  const trackers = [
+    { label: "Настроение", id: EOnboardingTargetId.MOOD, done: !!data?.mood?.isDone },
+    { label: "Благодарность", id: EOnboardingTargetId.GRATITUDE, done: !!data?.gratitude?.isDone },
+    { label: "Вопрос дня", id: EOnboardingTargetId.DAILY_QUESTION, done: !!data?.dailyQuestion?.isDone },
+  ];
 
   return (
     <div className="grid gap-4 w-full">
@@ -17,6 +22,17 @@ export const Main = () => {
       <div id={EOnboardingTargetId.PROGRESS_LINE}>
         <ProgressLineZen goal={data?.progressPoint} />
       </div>
+      {!isLoading && data && <section className="rounded-2xl bg-white-primary p-4 grid gap-2">
+        <h2 className="font-semibold text-brown-primary">Сегодняшние записи</h2>
+        <p className="text-sm text-brown-secondary">{trackers.filter((item) => item.done).length} из 3 заполнено</p>
+        <div className="flex flex-wrap gap-2">
+          {trackers.map((item) => <button type="button" key={item.id}
+            className={"rounded-full px-3 py-2 text-sm text-brown-primary " + (item.done ? "bg-cold-green-secondary" : "bg-beige-tertiary")}
+            onClick={() => document.getElementById(item.id)?.scrollIntoView({ block: "start" })}>
+            {item.done ? "✓ " : "○ "}{item.label}
+          </button>)}
+        </div>
+      </section>}
       <WeeklyProgress />
       <TargetCards />
       <SkeletonMetric isLoading={isLoading}>

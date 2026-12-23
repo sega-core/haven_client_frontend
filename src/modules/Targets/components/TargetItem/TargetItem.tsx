@@ -6,7 +6,8 @@ import { ProgressLine } from "../../../../components/ProgressLine";
 import { TTarget } from "../../../../api";
 import { formatDateRange } from "../../../../utils";
 import { DAYS } from "../DayPanel/DayPanel.constant";
-import { useDeleteTarget } from "../../../../hooks";
+import { useDeleteTarget, useDoneTarget } from "../../../../hooks";
+import { useState } from "react";
 
 export const TargetItem = (target: TTarget) => {
   const {
@@ -18,9 +19,14 @@ export const TargetItem = (target: TTarget) => {
     completionRate,
     color,
     id,
+    status,
+    isCompletedToday,
+    isCanCompletedToday,
   } = target;
 
-  const { mutate } = useDeleteTarget();
+  const { mutate, isPending, isError } = useDeleteTarget();
+  const done = useDoneTarget();
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   return (
     <Block>
@@ -44,7 +50,8 @@ export const TargetItem = (target: TTarget) => {
           </Button> */}
           <Button
             isIconOnly
-            onPress={() => mutate(id)}
+            aria-label={"Удалить цель «" + title + "»"}
+            onPress={() => setConfirmDelete(true)}
             variant="light"
             size="sm"
             radius="full"
@@ -53,6 +60,14 @@ export const TargetItem = (target: TTarget) => {
           </Button>
         </div>
       </div>
+      {confirmDelete && <div className="rounded-xl bg-beige-tertiary p-3 grid gap-2">
+        <p className="text-sm text-brown-primary">Удалить эту цель?</p>
+        {isError && <p role="alert" className="text-sm text-red-primary">Не удалось удалить цель.</p>}
+        <div className="flex gap-2">
+          <Button size="sm" variant="light" onPress={() => setConfirmDelete(false)} isDisabled={isPending}>Отмена</Button>
+          <Button size="sm" color="danger" onPress={() => mutate(id)} isLoading={isPending}>Удалить</Button>
+        </div>
+      </div>}
       <Typography type="body-s" className="text-brown-primary">
         {formatDateRange(startDate, endDate)}
       </Typography>
@@ -64,7 +79,7 @@ export const TargetItem = (target: TTarget) => {
         )}
         <div>
           <Typography type="body-s" className="text-brown-primary">
-            {notifyTime.slice(0, 5)}{" "}
+            {notifyTime?.slice(0, 5)}{" "}
             {weekdays
               .map((item) => DAYS.find((day) => day.id === item)?.title)
               .join(", ")}
@@ -76,6 +91,15 @@ export const TargetItem = (target: TTarget) => {
         color={color}
         height={3}
       />
+      <p className="text-xs text-brown-secondary">Выполнено · {completionRate}%</p>
+      {status === "active" && (
+        isCompletedToday ? <p className="text-sm text-cold-green-primary">✓ Сегодня отмечено</p> :
+          <Button size="sm" radius="full" className="bg-beige-primary text-white"
+            isDisabled={!isCanCompletedToday} isLoading={done.isPending} onPress={() => done.mutate(id)}>
+            {isCanCompletedToday ? "Отметить шаг сегодня" : "Сегодня отметка недоступна"}
+          </Button>
+      )}
+      {done.isError && <p role="alert" className="text-sm text-red-primary">Не удалось отметить шаг. Попробуй снова.</p>}
     </Block>
   );
 };

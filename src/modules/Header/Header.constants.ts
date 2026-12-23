@@ -6,7 +6,7 @@ export const HEADER_TITLE = {
   [ROUTES.COMUNITY]: "Комьюнити",
   [ROUTES.PRACTICE]: "Практики",
   [ROUTES.PROFILE]: "Профиль",
-  [ROUTES.ARCHIVE]: "Каледарь",
+  [ROUTES.ARCHIVE]: "Календарь",
   [ROUTES.BREATH]: "Дыхание",
   [ROUTES.SUBSCRIPTION]: "Управление подпиской",
   [ROUTES.PRIVACY]: "Политика конфиденциальности",

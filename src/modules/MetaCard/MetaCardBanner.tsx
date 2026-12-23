@@ -4,10 +4,10 @@ import { MetaCardSheet } from "./MetaCardSheet";
 import { useGetMetaCard } from "../../hooks/useMetaCard";
 
 export const MetaCardBanner = () => {
-  const { openDrawer, closeDrawer } = useDrawerContext();
+  const { openDrawer } = useDrawerContext();
   const [isPressed, setIsPressed] = useState(false);
 
-  const { data } = useGetMetaCard();
+  const { data, isLoading, isError, refetch } = useGetMetaCard();
 
   const handleOpen = useCallback(() => {
     setIsPressed(true);
@@ -19,11 +19,26 @@ export const MetaCardBanner = () => {
       });
       setIsPressed(false);
     }, 180);
-  }, [openDrawer, closeDrawer]);
+  }, [openDrawer]);
+
+  if (isLoading) return <p role="status" className="text-sm text-brown-secondary">Загружаем карту…</p>;
+  if (isError && !data) return (
+    <button type="button" className="text-left underline text-brown-primary" onClick={() => { void refetch(); }}>
+      Не удалось загрузить карту. Повторить
+    </button>
+  );
 
   return (
     <div
       onClick={handleOpen}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          handleOpen();
+        }
+      }}
       className="relative"
       style={{ perspective: "1000px" }}
     >
@@ -58,14 +73,14 @@ export const MetaCardBanner = () => {
               className="text-xl font-semibold leading-tight"
               style={{ color: "var(--text-white-primary)" }}
             >
-              Найди ответы
+              {data?.hasAnsweredToday ? "Моя карта сегодня" : "Открыть карту дня"}
             </div>
 
             <div
               className="text-sm max-w-[220px]"
               style={{ color: "var(--text-white-secondary)" }}
             >
-              Нажми, чтобы вытянуть образ и увидеть смысл
+              {data?.hasAnsweredToday ? "Вернись к своим ассоциациям" : "Рассмотри образ и запиши свои ассоциации"}
             </div>
           </div>
 

@@ -1,139 +1,52 @@
-import { useCallback, useState, useMemo } from "react";
-import { TargetItem } from "../../modules/Targets";
-import { TargetSheet } from "../../modules/Targets";
-import { Button } from "@heroui/button";
-import { Typography } from "../../components/Typography";
-import { useGetTarget } from "../../hooks";
-import { SkeletonTarget } from "../../components/Skeleton";
-import { Icon } from "../../components/Icon";
-import { useDrawerContext } from "../../components/Drawer";
+import { useState } from "react";
 import { Tab, Tabs } from "@heroui/tabs";
+import { TargetItem, TargetSheet } from "../../modules/Targets";
+import { useGetTarget } from "../../hooks/useTarget";
+import { useDrawerContext } from "../../components/Drawer";
 
 export const Targets = () => {
   const { openDrawer, closeDrawer } = useDrawerContext();
-  const [activeTab, setActiveTab] = useState<"active" | "archive">("active");
-
-  const handleOpenTargetSheet = useCallback(() => {
-    openDrawer({
-      title: "Создание цели",
-      content: <TargetSheet onClose={closeDrawer} />,
-    });
-  }, [openDrawer, closeDrawer]);
-
-  const { data, isLoading } = useGetTarget();
-
-  const { activeTargets, archivedTargets } = useMemo(() => {
-    const active = data?.filter((item) => item.status === "active") || [];
-    const archived = data?.filter((item) => item.status !== "active") || [];
-    return { activeTargets: active, archivedTargets: archived };
-  }, [data]);
-
-  const currentTargets =
-    activeTab === "active" ? activeTargets : archivedTargets;
-
-  const renderActiveTarget = useCallback(() => {
-    if (!currentTargets?.length) {
-      return (
-        <div className="flex flex-col items-center justify-center py-12 px-4 text-center gap-2">
-          <Typography type="body-lg" className="text-brown-primary">
-            Нет активных целей
-          </Typography>
-          <Typography type="body-s" className="text-brown-secondary">
-            Начни создавать свои цели
-          </Typography>
-          <Button
-            onPress={handleOpenTargetSheet}
-            radius="full"
-            className="bg-white-primary text-beige-primary"
-          >
-            Добавить
-          </Button>
-        </div>
-      );
-    }
-
-    if (currentTargets?.length < 2)
-      return (
-        <div className="flex w-full justify-end">
-          <Button
-            isIconOnly
-            onPress={handleOpenTargetSheet}
-            radius="full"
-            className="bg-white-primary text-beige-primary"
-          >
-            <Icon name="Plus" width={20} height={20} />
-          </Button>
-        </div>
-      );
-
-    return null;
-  }, [currentTargets]);
-
-  const renderArchiveTarget = useCallback(() => {
-    if (!currentTargets?.length) {
-      return (
-        <div className="flex flex-col items-center justify-center py-12 px-4 text-center gap-2">
-          <Typography type="body-lg" className="text-brown-primary">
-            Нет архивных целей
-          </Typography>
-          <Typography type="body-s" className="text-brown-secondary">
-            Тут будут отображаться выполненные и просроченные цели
-          </Typography>
-        </div>
-      );
-    }
-  }, [currentTargets]);
+  const [tab, setTab] = useState<"active" | "archive">("active");
+  const targets = useGetTarget();
+  const active = (targets.data ?? []).filter((item) => item.status === "active");
+  const archived = (targets.data ?? []).filter((item) => item.status !== "active");
+  const doneToday = active.filter((item) => item.isCompletedToday).length;
+  const create = () => openDrawer({ title: "Создание цели", content: <TargetSheet onClose={closeDrawer} /> });
 
   return (
-    <div className="grid gap-4 w-full">
-      <div className="flex justify-center">
-        <Tabs
-          aria-label="Фильтр целей"
-          radius="full"
-          selectedKey={activeTab}
-          onSelectionChange={(key) => setActiveTab(key as "active" | "archive")}
-          classNames={{
-            tabList: "bg-white-tertiary p-1",
-            tabContent: "group-data-[selected=true]:text-beige-primary px-6",
-          }}
-        >
-          <Tab
-            key="active"
-            title={
-              <div className="flex items-center gap-2">
-                <span>Активные</span>
-                {activeTargets.length > 0 && (
-                  <span className="bg-beige-primary text-white text-xs rounded-full w-5 h-5 flex items-center justify-center">
-                    {activeTargets.length}
-                  </span>
-                )}
-              </div>
-            }
-          />
-          <Tab
-            key="archive"
-            title={
-              <div className="flex items-center gap-2">
-                <span>Архивные</span>
-                {archivedTargets.length > 0 && (
-                  <span className="bg-gray-400 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center">
-                    {archivedTargets.length}
-                  </span>
-                )}
-              </div>
-            }
-          />
-        </Tabs>
+    <section className="grid gap-4 w-full">
+      <div>
+        <h1 className="text-xl font-semibold text-brown-primary">Мои цели</h1>
+        <p className="text-sm text-brown-secondary">Отмечай выполненные шаги и возвращайся к истории целей.</p>
       </div>
-      <SkeletonTarget isLoading={isLoading}>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {currentTargets.map((item, index) => (
-            <TargetItem {...item} key={index} />
-          ))}
+      {!targets.isLoading && !targets.isError && <div className="rounded-2xl bg-white-primary p-4 grid gap-2">
+        <p className="text-sm text-brown-secondary">Сегодня</p>
+        <p className="text-brown-primary"><strong className="text-2xl">{doneToday} из {active.length}</strong> активных целей отмечено</p>
+        <div className="h-2 rounded-full bg-beige-tertiary overflow-hidden" role="progressbar"
+          aria-label="Цели сегодня" aria-valuemin={0} aria-valuemax={active.length || 1} aria-valuenow={doneToday}>
+          <div className="h-full rounded-full bg-beige-primary" style={{ width: (active.length ? doneToday / active.length * 100 : 0) + "%" }} />
         </div>
-        {activeTab === "active" && renderActiveTarget()}
-        {activeTab === "archive" && renderArchiveTarget()}
-      </SkeletonTarget>
-    </div>
+        <p className="text-xs text-brown-secondary">{active.length ? "Отмечай шаг, когда выполнишь его." : "Добавь цель, чтобы запланировать первый шаг."}</p>
+      </div>}
+      <Tabs aria-label="Список целей" selectedKey={tab} onSelectionChange={(key) => setTab(key as "active" | "archive")}
+        radius="full" classNames={{ tabList: "bg-white-primary" }}>
+        <Tab key="active" title={"Активные · " + active.length} />
+        <Tab key="archive" title={"Архив · " + archived.length} />
+      </Tabs>
+      {targets.isLoading ? <p role="status" className="text-sm text-brown-secondary">Загружаем цели…</p> :
+        targets.isError && !targets.data ? <div className="grid gap-2">
+          <p className="text-sm text-brown-secondary">Не удалось загрузить цели.</p>
+          <button type="button" className="text-left underline text-brown-primary" onClick={() => { void targets.refetch(); }}>Повторить</button>
+        </div> : <>
+          <div className="grid gap-3">
+            {(tab === "active" ? active : archived).map((item) => <TargetItem key={item.id} {...item} />)}
+          </div>
+          {!(tab === "active" ? active : archived).length && <p className="rounded-2xl bg-white-primary p-4 text-sm text-brown-secondary">
+            {tab === "active" ? "Активных целей пока нет." : "Завершённые и просроченные цели появятся здесь."}
+          </p>}
+          {tab === "active" && active.length < 2 && <button type="button" onClick={create}
+            className="rounded-full bg-beige-primary px-4 py-3 text-white font-semibold">Добавить цель</button>}
+        </>}
+    </section>
   );
 };

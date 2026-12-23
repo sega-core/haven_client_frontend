@@ -1,239 +1,143 @@
-import {
-  eachDayOfInterval,
-  format,
-  startOfMonth,
-  endOfMonth,
-  isSameMonth,
-  addMonths,
-  subMonths,
-} from "date-fns";
+import { useMemo, useState } from "react";
+import { addMonths, eachDayOfInterval, endOfMonth, format, isValid, parseISO, startOfMonth, subMonths } from "date-fns";
 import { ru } from "date-fns/locale";
-import { useState } from "react";
-import { useGetProgressRange } from "../../hooks";
+import type { TDailyQuestion, TGratitude, TMetaCard, TMood } from "../../api";
+import { useGetProgressRange } from "../../hooks/useProgress";
 import { DayDetailsModal } from "./DayDetailsModal";
 
 export const MOOD_CONFIG = {
-  1: {
-    emoji: "😞",
-    bgColor: "rgba(82, 47, 41, 0.25)",
-    label: "Ужасно",
-  },
-  2: {
-    emoji: "😐",
-    bgColor: "rgba(26, 32, 22, 0.25)",
-    label: "Плохо",
-  },
-  3: {
-    emoji: "🙂",
-    bgColor: "rgba(92, 107, 68, 0.25)",
-    label: "Норм",
-  },
-  4: {
-    emoji: "😊",
-    bgColor: "rgba(202, 181, 143, 0.3)",
-    label: "Хорошо",
-  },
-  5: {
-    emoji: "😁",
-    bgColor: "rgba(208, 207, 140, 0.35)",
-    label: "Супер",
-  },
+  1: { emoji: "😞", bgColor: "rgba(82, 47, 41, 0.25)", label: "Ужасно" },
+  2: { emoji: "😐", bgColor: "rgba(26, 32, 22, 0.25)", label: "Плохо" },
+  3: { emoji: "🙂", bgColor: "rgba(92, 107, 68, 0.25)", label: "Нормально" },
+  4: { emoji: "😊", bgColor: "rgba(202, 181, 143, 0.3)", label: "Хорошо" },
+  5: { emoji: "😁", bgColor: "rgba(208, 207, 140, 0.35)", label: "Супер" },
 };
-const initialDate = new Date();
+
+type Kind = "mood" | "gratitude" | "question" | "meta";
+type Filter = "all" | Kind;
+type DayData = {
+  mood?: TMood;
+  gratitude: TGratitude[];
+  dailyQuestion?: TDailyQuestion;
+  metaCard?: TMetaCard;
+};
+const filters: { key: Filter; label: string; color: string }[] = [
+  { key: "all", label: "Все", color: "#b6875a" },
+  { key: "mood", label: "Настроение", color: "#5c6b44" },
+  { key: "gratitude", label: "Благодарность", color: "#b6875a" },
+  { key: "question", label: "Вопросы", color: "#a486a8" },
+  { key: "meta", label: "Карты", color: "#728ea4" },
+];
+const kinds = (day?: DayData): Kind[] => {
+  if (!day) return [];
+  const result: Kind[] = [];
+  if (day.mood) result.push("mood");
+  if (day.gratitude.length) result.push("gratitude");
+  if (day.dailyQuestion?.hasAnswered) result.push("question");
+  if (day.metaCard?.answer?.seen) result.push("meta");
+  return result;
+};
+const keyOf = (value: string) => {
+  const date = parseISO(value);
+  return isValid(date) ? format(date, "yyyy-MM-dd") : "";
+};
 
 export const Calendar = () => {
-  const [currentDate, setCurrentDate] = useState(initialDate);
-  const [selectedDate, setSelectedDate] = useState<Date | null>(null);
-
-  const startDate = startOfMonth(currentDate);
-  const endDate = endOfMonth(currentDate);
-
-  const { data } = useGetProgressRange({
-    startDate: format(startOfMonth(currentDate), "yyyy-MM-dd"),
-    endDate: format(endOfMonth(currentDate), "yyyy-MM-dd"),
+  const [month, setMonth] = useState(() => startOfMonth(new Date()));
+  const [selected, setSelected] = useState<Date | null>(null);
+  const [filter, setFilter] = useState<Filter>("all");
+  const history = useGetProgressRange({
+    startDate: format(startOfMonth(month), "yyyy-MM-dd"),
+    endDate: format(endOfMonth(month), "yyyy-MM-dd"),
   });
-
-  const goToPreviousMonth = () => {
-    setCurrentDate((prev) => subMonths(prev, 1));
-  };
-
-  const goToNextMonth = () => {
-    setCurrentDate((prev) => addMonths(prev, 1));
-  };
-
-  const daysInMonth = eachDayOfInterval({ start: startDate, end: endDate });
-
-  const firstDayOfMonth = startDate.getDay();
-  const startOffset = firstDayOfMonth === 0 ? 6 : firstDayOfMonth - 1;
-
-  const calendarDays = [...Array(startOffset).fill(null), ...daysInMonth];
-
-  const getDataForDate = (date: Date) => {
-    const dateStr = format(date, "yyyy-MM-dd");
-    return {
-      mood: data?.mood?.find(
-        (entry) => format(new Date(entry.createdAt), "yyyy-MM-dd") === dateStr,
-      ),
-      gratitude: data?.gratitude.filter(
-        (entry) => format(new Date(entry.createdAt), "yyyy-MM-dd") === dateStr,
-      ),
-      dailyQuestion: data?.dailyQuestion.find(
-        (entry) => format(new Date(entry.createdAt), "yyyy-MM-dd") === dateStr,
-      ),
-      metaCard: data?.metaCard.find(
-        (entry) => format(new Date(entry.createdAt), "yyyy-MM-dd") === dateStr,
-      ),
+  const byDay = useMemo(() => {
+    const result = new Map<string, DayData>();
+    const get = (date: string) => {
+      const key = keyOf(date);
+      if (!key) return undefined;
+      if (!result.has(key)) result.set(key, { gratitude: [] });
+      return result.get(key);
     };
-  };
-
-  const handleDayClick = (date: Date) => {
-    setSelectedDate(date);
-  };
-
-  const closeModal = () => {
-    setSelectedDate(null);
-  };
-
-  const selectedDayData = selectedDate
-    ? getDataForDate(selectedDate)
-    : undefined;
+    for (const entry of history.data?.mood ?? []) {
+      const day = get(entry.createdAt);
+      if (day) day.mood = entry;
+    }
+    for (const entry of history.data?.gratitude ?? []) get(entry.createdAt)?.gratitude.push(entry);
+    for (const entry of history.data?.dailyQuestion ?? []) {
+      const day = get(entry.createdAt);
+      if (day && entry.hasAnswered) day.dailyQuestion = entry;
+    }
+    for (const entry of history.data?.metaCard ?? []) {
+      const day = get(entry.createdAt);
+      if (day && entry.answer?.seen) day.metaCard = entry;
+    }
+    return result;
+  }, [history.data]);
+  const counts = useMemo(() => {
+    const result: Record<Filter, number> = { all: 0, mood: 0, gratitude: 0, question: 0, meta: 0 };
+    for (const day of byDay.values()) {
+      const types = kinds(day);
+      if (types.length) result.all += 1;
+      for (const type of types) result[type] += 1;
+    }
+    return result;
+  }, [byDay]);
+  const days = eachDayOfInterval({ start: startOfMonth(month), end: endOfMonth(month) });
+  const offset = (month.getDay() + 6) % 7;
+  const today = format(new Date(), "yyyy-MM-dd");
 
   return (
-    <>
-      <div className="bg-white-primary rounded-2xl p-4">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-brown-primary font-medium">
-            {format(currentDate, "LLLL yyyy", { locale: ru })}
-          </h3>
-
-          <div className="flex items-center gap-2">
-            <div className="flex gap-1">
-              <button
-                onClick={goToPreviousMonth}
-                className="w-8 h-8 rounded-lg flex items-center justify-center
-                         text-brown-primary transition-colors"
-                aria-label="Предыдущий месяц"
-              >
-                <svg
-                  className="w-5 h-5"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M15 19l-7-7 7-7"
-                  />
-                </svg>
-              </button>
-
-              <button
-                onClick={goToNextMonth}
-                className="w-8 h-8 rounded-lg flex items-center justify-center
-                         text-brown-primary transition-colors"
-                aria-label="Следующий месяц"
-              >
-                <svg
-                  className="w-5 h-5"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M9 5l7 7-7 7"
-                  />
-                </svg>
-              </button>
-            </div>
+    <div className="grid gap-3">
+      <div className="bg-white-primary rounded-2xl p-4 grid gap-4">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-semibold text-brown-primary capitalize">{format(month, "LLLL yyyy", { locale: ru })}</h2>
+          <div className="flex gap-2">
+            <button type="button" className="rounded-full bg-beige-tertiary w-9 h-9" aria-label="Предыдущий месяц" onClick={() => setMonth(subMonths(month, 1))}>←</button>
+            <button type="button" className="rounded-full bg-beige-tertiary w-9 h-9" aria-label="Следующий месяц" onClick={() => setMonth(addMonths(month, 1))}>→</button>
           </div>
         </div>
-
-        <div className="grid grid-cols-7 gap-1">
-          {["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((day) => (
-            <div
-              key={day}
-              className="text-center text-xs text-brown-secondary py-1"
-            >
-              {day}
+        {history.isLoading ? <p role="status" className="text-sm text-brown-secondary">Загружаем записи…</p> :
+          history.isError && !history.data ? <div className="grid gap-2">
+            <p className="text-sm text-brown-secondary">Не удалось загрузить календарь.</p>
+            <button type="button" className="text-left underline text-brown-primary" onClick={() => { void history.refetch(); }}>Повторить</button>
+          </div> : <>
+            <p className="text-sm text-brown-secondary">Дней с записями за месяц · {counts.all}</p>
+            <div className="grid gap-2">
+              <h3 className="text-sm font-semibold text-brown-primary">Показать дни с записями</h3>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Тип записи">
+                {filters.map((item) => <button type="button" key={item.key} aria-pressed={filter === item.key}
+                  onClick={() => setFilter(item.key)}
+                  className={"rounded-full px-3 py-2 text-xs text-brown-primary " + (filter === item.key ? "bg-beige-secondary font-semibold" : "bg-beige-tertiary")}>
+                  {item.label} · {counts[item.key]}
+                </button>)}
+              </div>
             </div>
-          ))}
-
-          {calendarDays.map((date, index) => {
-            if (!date) {
-              return (
-                <div
-                  key={`empty-${index}`}
-                  className="aspect-square rounded-lg bg-transparent"
-                />
-              );
-            }
-
-            const mood = getDataForDate(date).mood;
-            const dayNumber = format(date, "d");
-            const isCurrentMonth = isSameMonth(date, currentDate);
-            const isToday =
-              format(date, "yyyy-MM-dd") === format(new Date(), "yyyy-MM-dd");
-
-            return (
-              <div
-                key={date.toISOString()}
-                onClick={() => handleDayClick(date)}
-                style={{
-                  backgroundColor: mood
-                    ? MOOD_CONFIG[mood.level].bgColor
-                    : undefined,
-                }}
-                className={`
-                  aspect-square rounded-lg flex flex-col items-center justify-center
-                  transition-all active:scale-95 cursor-pointer hover:ring-1 hover:ring-gray-400
-                  ${!mood && "bg-gray-100"}
-                  ${isToday ? "ring-1 ring-gray-400" : ""}
-                  ${!isCurrentMonth ? "opacity-50" : ""}
-                `}
-              >
-                <span
-                  className={`text-xs font-medium ${mood ? "text-brown-primary" : "text-gray-400"}`}
-                >
-                  {dayNumber}
-                </span>
-                {mood && (
-                  <span className="text-sm leading-none mt-0.5">
-                    {MOOD_CONFIG[mood.level].emoji}
+            <div className="grid grid-cols-7 gap-1">
+              {["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((day) => <span key={day} className="text-center text-xs text-brown-secondary">{day}</span>)}
+              {Array.from({ length: offset }, (_, i) => <span key={"empty-" + i} />)}
+              {days.map((date) => {
+                const key = format(date, "yyyy-MM-dd");
+                const day = byDay.get(key);
+                const types = kinds(day);
+                const matches = filter === "all" ? types.length > 0 : types.includes(filter);
+                return <button type="button" key={key} onClick={() => setSelected(date)}
+                  aria-label={format(date, "d MMMM", { locale: ru }) + (types.length ? ", есть записи" : ", нет записей")}
+                  className={"aspect-square rounded-lg grid place-content-center gap-1 text-sm text-brown-primary " +
+                    (key === today ? "ring-1 ring-beige-primary " : "") + (matches ? "bg-beige-secondary" : "bg-beige-tertiary")}>
+                  <span>{format(date, "d")}</span>
+                  <span className="flex justify-center gap-0.5 min-h-1">
+                    {types.filter((type) => filter === "all" || type === filter).map((type) => (
+                      <span key={type} className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: filters.find((item) => item.key === type)?.color }} />
+                    ))}
                   </span>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        <div className="mt-4 flex gap-3 justify-center">
-          {[1, 2, 3, 4, 5].map((level) => {
-            const config = MOOD_CONFIG[level as keyof typeof MOOD_CONFIG];
-            return (
-              <div key={level} className="flex items-center gap-1">
-                <div
-                  className="w-3 h-3 rounded-full"
-                  style={{ backgroundColor: config.bgColor }}
-                />
-                <span className="text-xs text-brown-secondary truncate flex items-center gap-0.5">
-                  <span>{config.label}</span>
-                </span>
-              </div>
-            );
-          })}
-        </div>
+                </button>;
+              })}
+            </div>
+            <p className="text-xs text-brown-secondary">Выбери день, чтобы открыть его записи.</p>
+          </>}
       </div>
-      <DayDetailsModal
-        isOpen={selectedDate !== null}
-        onClose={closeModal}
-        dayData={selectedDayData}
-        date={selectedDate || new Date()}
-      />
-    </>
+      <DayDetailsModal isOpen={!!selected} onClose={() => setSelected(null)}
+        date={selected ?? new Date()} dayData={selected ? byDay.get(format(selected, "yyyy-MM-dd")) : undefined} />
+    </div>
   );
 };
